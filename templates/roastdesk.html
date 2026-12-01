@@ -88,6 +88,12 @@
           <label class="visually-hidden" for="reportList">Saved inspections</label><select id="reportList"></select>
           <div class="downloads" id="downloads" hidden><a id="reportCsv" download>Bean CSV ↓</a><a id="reportImage" download>Marked PNG ↓</a></div>
         </section>
+        <section id="blindSection" hidden>
+          <h2>盲切单 · Blind cut order</h2>
+          <div class="archive-actions"><button id="createBlind" class="primary">从本已存抽检开盲切单</button></div>
+          <label class="visually-hidden" for="blindList">本抽检的盲切单</label><select id="blindList"></select>
+          <div id="blindPanel" class="blind-panel"></div>
+        </section>
       </aside>
     </div>
   </main>

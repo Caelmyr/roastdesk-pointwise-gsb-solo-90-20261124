@@ -90,6 +90,26 @@ dialog { color: var(--ink); background: var(--panel); border: 1px solid var(--li
 dialog::backdrop { background: #2f251bb3; }
 dialog h2 { margin-bottom: 14px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#blindSection { background: #f3ece1; }
+#blindList { width: 100%; margin: 8px 0 10px; }
+.blind-panel { font-size: 12.5px; display: grid; gap: 8px; }
+.blind-panel h3 { margin: 8px 0 2px; font-size: 13px; }
+.blind-row { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.blind-key { color: var(--muted); }
+.blind-row strong { text-align: right; font-weight: 600; word-break: break-all; }
+.blind-rules { margin: 2px 0; padding-left: 17px; color: var(--muted); display: grid; gap: 3px; }
+.blind-bag { margin: 1px 0; font-weight: 600; }
+.blind-table { font-size: 12px; margin-top: 2px; }
+.blind-table th, .blind-table td { padding: 5px 6px; }
+.blind-table tr.zero-chance td { color: #a0766a; }
+.blind-estimability { background: #e7ddcc; border-radius: 6px; padding: 8px 9px; color: #54402c; }
+.blind-sealed { display: grid; gap: 8px; background: var(--panel); border: 1px dashed var(--line); border-radius: 8px; padding: 10px; }
+.blind-drawn { font-weight: 700; font-size: 14px; }
+.blind-cut-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.blind-cut-row span { min-width: 96px; color: var(--muted); }
+.blind-cut-row button.picked { background: var(--accent); color: #fff; border-color: var(--accent); }
+.blind-facts, .blind-estimates { border-top: 1px solid var(--line); padding-top: 6px; }
+.blind-note { color: var(--muted); font-size: 11.5px; }
 @media (max-width: 1020px) { .toolbar small { display: block; margin: 4px 0 0; } }
 @media (max-width: 780px) { .desk { grid-template-columns: 1fr; } .intro { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 530px) { main { padding: 24px 11px 44px; } .toolbar { align-items: stretch; flex-direction: column; } .stage { padding: 6px; } }

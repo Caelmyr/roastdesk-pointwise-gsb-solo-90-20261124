@@ -7,8 +7,8 @@ from flask import Blueprint, Response, jsonify, render_template, request, send_f
 
 from image_lab.validation import Invalid
 
-from . import analysis, demo, frame, model, output
-from .store import Library
+from . import analysis, blind, demo, frame, model, output
+from .store import Library, stamp
 
 
 def install(app, root):
@@ -116,5 +116,47 @@ def install(app, root):
         pixels = output.overlay(library.source(archive), archive)
         return send_file(BytesIO(pixels), mimetype="image/png", as_attachment=True,
                          download_name=f"tray-{report_id[:8]}-marked.png", max_age=0)
+
+    @desk.get("/samples/<sample_id>/reports/<report_id>/blind-orders")
+    def list_blind(sample_id, report_id):
+        library.report(sample_id, report_id)
+        return jsonify([blind.public_view(order)
+                        for order in library.list_blind(sample_id=sample_id, report_id=report_id)])
+
+    @desk.post("/samples/<sample_id>/reports/<report_id>/blind-orders")
+    def create_blind(sample_id, report_id):
+        archive = library.report(sample_id, report_id)
+        sealed = blind.build_order(archive)
+        sealed["sample_id"] = sample_id
+        order = library.create_blind(report_id, sealed)
+        return jsonify(blind.public_view(order)), 201
+
+    @desk.get("/blind-orders/<order_id>")
+    def blind_order(order_id):
+        order = library.blind(order_id)
+        return jsonify(blind.full_view(order) if order["revealed"] else blind.public_view(order))
+
+    @desk.post("/blind-orders/<order_id>/reveal")
+    def reveal_blind(order_id):
+        def reveal(order):
+            if order["revealed"] is None:
+                order["revealed"] = stamp()
+        order = library.update_blind(order_id, reveal)
+        return jsonify(blind.full_view(order))
+
+    @desk.post("/blind-orders/<order_id>/observations")
+    def observe_blind(order_id):
+        data = body()
+        bean_id = str(data.get("bean_id", "")).strip()
+        if not bean_id:
+            raise Invalid("请指明登记的是哪颗豆的切面。")
+        if not isinstance(data.get("burnt_core"), bool):
+            raise Invalid("焦芯必须按实际切面明确记为有/无，表面颜色不得代填。")
+
+        def mutate(order):
+            blind.record_observation(order, bean_id, data["burnt_core"])
+
+        order = library.update_blind(order_id, mutate)
+        return jsonify(blind.full_view(order) if order["revealed"] else blind.public_view(order))
 
     app.register_blueprint(desk)

@@ -266,6 +266,7 @@ async function openSample(id, samples) {
     $("empty").hidden = true;
     localStorage.setItem("roastdesk-sample", sample.id);
     render();
+    await loadBlindOrders();
 }
 
 async function openReport(id) {
@@ -277,6 +278,7 @@ async function openReport(id) {
     state.result = state.report;
     clearSelection();
     render();
+    await loadBlindOrders();
 }
 
 $("demo").onclick = run(async () => {
@@ -352,6 +354,254 @@ $("saveReport").onclick = run(async () => {
     clearSelection();
     render();
     notice("Inspection saved.");
+    await loadBlindOrders();
+});
+
+/* ---------- Blind cut orders ---------- */
+const blindState = {orders: [], current: null};
+
+function blindPath(suffix = "") {
+    return "/blind-orders/" + blindState.current.id + suffix;
+}
+
+function blindOption(title, id = "") {
+    const option = document.createElement("option");
+    option.value = id;
+    option.textContent = title;
+    return option;
+}
+
+function pct(value) {
+    return value === 0 ? "0" : (value * 100) + "%";
+}
+
+function surfaceLabel(group) {
+    return group === "light" ? "偏浅" : "不偏浅";
+}
+
+function renderBlindList() {
+    const select = $("blindList");
+    select.replaceChildren(blindOption("选择已开盲切单…", ""), ...blindState.orders.map(order =>
+        blindOption(new Date(order.created).toLocaleString() + " · " +
+            (order.status === "complete" ? "两切面已齐" : "待验"), order.id)));
+    select.value = blindState.current?.id || "";
+}
+
+function blindRow(tag, text) {
+    const div = document.createElement("div");
+    div.className = "blind-row";
+    const key = document.createElement("span");
+    key.className = "blind-key";
+    key.textContent = tag;
+    const val = document.createElement("strong");
+    val.textContent = text;
+    div.append(key, val);
+    return div;
+}
+
+function renderSealedMeta(panel, order) {
+    panel.append(blindRow("状态", order.status === "complete" ? "两切面已齐" :
+        (order.revealed ? "已拆封，待切面结果" : "已封存，未拆封")));
+    panel.append(blindRow("抽法", "分层抽：偏浅、不偏浅各 2 颗，每层 CSPRNG 等概率独立抽 1 颗"));
+    panel.append(blindRow("封存号 SHA-256", order.seal));
+    const ruleList = document.createElement("ul");
+    ruleList.className = "blind-rules";
+    for (const rule of order.rules) {
+        const li = document.createElement("li");
+        li.textContent = rule;
+        ruleList.append(li);
+    }
+    panel.append(ruleList);
+
+    const bagHead = document.createElement("h3");
+    bagHead.textContent = "留样柜（原表从上到下）与六种两颗组合机会";
+    panel.append(bagHead);
+    for (const bag of order.bags) {
+        const line = document.createElement("p");
+        line.className = "blind-bag";
+        line.textContent = `第 ${bag.bag} 袋：${bag.beans.join("、")}（${bag.groups.map(surfaceLabel).join(" + ")}）`;
+        panel.append(line);
+    }
+    const table = document.createElement("table");
+    table.className = "blind-table";
+    const thead = table.createTHead().insertRow();
+    ["两颗组合", "表面", "抽中机会"].forEach(text => {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = text;
+        thead.append(th);
+    });
+    const tbody = table.createTBody();
+    const beanGroup = Object.fromEntries(order.beans.map(bean => [bean.bean_id, bean.surface]));
+    for (const [pair, probability] of Object.entries(order.pair_probabilities)) {
+        const ids = pair.split("|");
+        const row = tbody.insertRow();
+        if (probability === 0) row.classList.add("zero-chance");
+        row.insertCell().textContent = ids.join(" + ");
+        row.insertCell().textContent = ids.map(id => surfaceLabel(beanGroup[id])).join(" / ");
+        row.insertCell().textContent = pct(probability);
+    }
+    panel.append(table);
+
+    const estim = document.createElement("p");
+    estim.className = "blind-estimability";
+    if (order.estimable_double_burnt) {
+        estim.textContent = "两袋都是一浅一不浅：每袋两颗同时被抽中的联合概率为 1/4，双焦袋数可作无偏估计。";
+    } else {
+        estim.textContent = `第 ${order.blocked_bags.join("、")} 袋两颗同表面，这套抽法下永远不会成对被抽中（联合概率 0），双焦袋数无法对所有真实情况作无偏估计；本单保证每单一浅一不浅的现场对照与焦芯比例无偏。`;
+    }
+    panel.append(estim);
+}
+
+function renderBlind() {
+    const panel = $("blindPanel");
+    panel.replaceChildren();
+    const order = blindState.current;
+    if (!order) return;
+    renderBlindList();
+    renderSealedMeta(panel, order);
+
+    if (!order.revealed) {
+        const box = document.createElement("div");
+        box.className = "blind-sealed";
+        const note = document.createElement("p");
+        note.textContent = "抽中的原位编号已封存在上号内，刷新页面不会换签。现场切豆前再拆封。";
+        const button = document.createElement("button");
+        button.className = "primary";
+        button.textContent = "拆封，显示抽中的两颗原位编号";
+        button.onclick = run(async () => {
+            blindState.current = await request(blindPath("/reveal"), "POST", {});
+            renderBlind();
+        });
+        box.append(note, button);
+        panel.append(box);
+        return;
+    }
+
+    const drawn = order.envelope.drawn_bean_ids;
+    const head = document.createElement("h3");
+    head.textContent = "抽中的两颗（封存内签，拆封后可见）";
+    panel.append(head);
+    const drawnLine = document.createElement("p");
+    drawnLine.className = "blind-drawn";
+    drawnLine.textContent = drawn.join(" 、 ");
+    panel.append(drawnLine);
+
+    const facts = document.createElement("h3");
+    facts.textContent = "切面实测（表面颜色不得代填）";
+    panel.append(facts);
+    const recorded = Object.fromEntries(order.observations.map(item => [item.bean_id, item.burnt_core]));
+    for (const beanId of drawn) {
+        const row = document.createElement("div");
+        row.className = "blind-cut-row";
+        const label = document.createElement("span");
+        label.textContent = beanId + " 焦芯";
+        const yes = document.createElement("button");
+        yes.textContent = "有焦芯";
+        const no = document.createElement("button");
+        no.textContent = "无焦芯";
+        if (beanId in recorded) {
+            yes.disabled = no.disabled = true;
+            (recorded[beanId] ? yes : no).classList.add("picked");
+        } else {
+            yes.onclick = run(async () => {
+                blindState.current = await request(blindPath("/observations"), "POST",
+                    {bean_id: beanId, burnt_core: true});
+                renderBlind();
+            });
+            no.onclick = run(async () => {
+                blindState.current = await request(blindPath("/observations"), "POST",
+                    {bean_id: beanId, burnt_core: false});
+                renderBlind();
+            });
+        }
+        row.append(label, yes, no);
+        panel.append(row);
+    }
+
+    const factsOnly = document.createElement("div");
+    factsOnly.className = "blind-facts";
+    const factsTitle = document.createElement("h3");
+    factsTitle.textContent = "实际切到的事实";
+    factsOnly.append(factsTitle);
+    if (!order.observations.length) {
+        const p = document.createElement("p");
+        p.textContent = "暂无切面结果。";
+        factsOnly.append(p);
+    }
+    for (const item of order.observations) {
+        const p = document.createElement("p");
+        p.textContent = `${item.bean_id}：${item.burnt_core ? "有焦芯" : "无焦芯"}`;
+        factsOnly.append(p);
+    }
+    panel.append(factsOnly);
+
+    const estimateBox = document.createElement("div");
+    estimateBox.className = "blind-estimates";
+    const estTitle = document.createElement("h3");
+    estTitle.textContent = "估计（与实测分开；两个切面未收齐前留待验）";
+    estimateBox.append(estTitle);
+    if (order.status !== "complete" || !order.estimates) {
+        const p = document.createElement("p");
+        p.textContent = "待验：收齐两个切面结果后本单重开即出估计，抽法与封存号不变。";
+        estimateBox.append(p);
+    } else {
+        const p = order.estimates.burnt_core_proportion;
+        estimateBox.append(blindRow("四颗焦芯比例估计", `${p.value}（见到 ${p.burnt_cores_seen}/${p.cut} 颗焦芯）`));
+        const note = document.createElement("p");
+        note.className = "blind-note";
+        note.textContent = "该估计为两颗切面的样本均值；按签下抽法重复，其平均还原四颗真实焦芯比例。";
+        estimateBox.append(note);
+        const d = order.estimates.double_burnt_bags;
+        if (d.estimable === false) {
+            estimateBox.append(blindRow("双焦袋数", "无法估计"));
+            const why = document.createElement("p");
+            why.className = "blind-note";
+            why.textContent = `第 ${d.blocked_bags.join("、")} 袋在这套抽法下没有机会成对被验（联合概率 0）。`;
+            estimateBox.append(why);
+        } else {
+            estimateBox.append(blindRow("双焦袋数估计", String(d.value)));
+            const why = document.createElement("p");
+            why.className = "blind-note";
+            why.textContent = d.note;
+            estimateBox.append(why);
+        }
+    }
+    panel.append(estimateBox);
+}
+
+async function loadBlindOrders() {
+    if (!state.report) {
+        $("blindSection").hidden = true;
+        blindState.orders = [];
+        blindState.current = null;
+        return;
+    }
+    $("blindSection").hidden = false;
+    blindState.orders = await request(samplePath("/reports/" + state.report.id + "/blind-orders"));
+    const kept = localStorage.getItem("roastdesk-blind-" + state.report.id);
+    blindState.current = blindState.orders.find(order => order.id === kept) || blindState.orders[0] || null;
+    if (blindState.current) {
+        blindState.current = await request("/blind-orders/" + blindState.current.id);
+    }
+    renderBlind();
+}
+
+$("createBlind").onclick = run(async () => {
+    const order = await request(samplePath("/reports/" + state.report.id + "/blind-orders"), "POST", {});
+    localStorage.setItem("roastdesk-blind-" + state.report.id, order.id);
+    await loadBlindOrders();
+    notice("盲切单已封存：抽法、六组合机会与抽中编号已封，刷新不换签。");
+});
+$("blindList").onchange = run(async event => {
+    if (!event.target.value) {
+        blindState.current = null;
+        renderBlind();
+        return;
+    }
+    localStorage.setItem("roastdesk-blind-" + state.report.id, event.target.value);
+    blindState.current = await request("/blind-orders/" + event.target.value);
+    renderBlind();
 });
 
 run(() => openSample(localStorage.getItem("roastdesk-sample")))();

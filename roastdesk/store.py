@@ -46,7 +46,8 @@ class Library:
         self.samples = Path(root) / "samples"
         self.images = Path(root) / "images"
         self.reports = Path(root) / "reports"
-        for directory in (self.samples, self.images, self.reports):
+        self.blind_orders = Path(root) / "blind-orders"
+        for directory in (self.samples, self.images, self.reports, self.blind_orders):
             directory.mkdir(parents=True, exist_ok=True)
         self.lock = RLock()
 
@@ -115,3 +116,47 @@ class Library:
         if not any(item["id"] == report_id for item in record["reports"]):
             raise NotFound("This saved inspection could not be found.")
         return read_record(self.reports / f"{report_id}.json")
+
+    def blind_path(self, order_id):
+        return self.blind_orders / f"{identifier(order_id)}.json"
+
+    def list_blind(self, sample_id=None, report_id=None):
+        rows = (read_record(path) for path in self.blind_orders.glob("*.json"))
+        if sample_id is not None:
+            rows = (row for row in rows if row["sample_id"] == sample_id)
+        if report_id is not None:
+            rows = (row for row in rows if row["report_id"] == report_id)
+        return sorted(rows, key=lambda row: (row["created"], row["id"]), reverse=True)
+
+    def blind(self, order_id):
+        return read_record(self.blind_path(order_id))
+
+    def save_blind(self, order):
+        with self.lock:
+            write_record(self.blind_path(order["id"]), order)
+        return order
+
+    def create_blind(self, report_id, sealed):
+        with self.lock:
+            order = {
+                "id": uuid4().hex,
+                "sample_id": sealed.get("sample_id"),
+                "report_id": identifier(report_id),
+                "created": stamp(),
+                "sealed_at": stamp(),
+                "status": "pending",
+                "revealed": None,
+                "observations": [],
+                "estimates": None,
+                **sealed,
+            }
+            write_record(self.blind_path(order["id"]), order)
+        return order
+
+    def update_blind(self, order_id, mutate):
+        """Run a mutation under the library lock and persist the sealed order atomically."""
+        with self.lock:
+            order = self.blind(order_id)
+            mutate(order)
+            write_record(self.blind_path(order_id), order)
+            return order
