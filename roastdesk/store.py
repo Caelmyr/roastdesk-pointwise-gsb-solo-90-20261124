@@ -46,7 +46,10 @@ class Library:
         self.samples = Path(root) / "samples"
         self.images = Path(root) / "images"
         self.reports = Path(root) / "reports"
-        for directory in (self.samples, self.images, self.reports):
+        self.traces = Path(root) / "traces"
+        self.trace_snapshots = Path(root) / "trace-snapshots"
+        for directory in (self.samples, self.images, self.reports,
+                          self.traces, self.trace_snapshots):
             directory.mkdir(parents=True, exist_ok=True)
         self.lock = RLock()
 
@@ -115,3 +118,80 @@ class Library:
         if not any(item["id"] == report_id for item in record["reports"]):
             raise NotFound("This saved inspection could not be found.")
         return read_record(self.reports / f"{report_id}.json")
+
+    # ------------------------------------------------------------------
+    # Tracer bean chain-of-custody reviews
+    # ------------------------------------------------------------------
+
+    def trace_path(self, trace_id):
+        return self.traces / f"{identifier(trace_id)}.json"
+
+    def trace(self, trace_id):
+        return read_record(self.trace_path(trace_id))
+
+    def list_traces(self):
+        rows = (read_record(path) for path in self.traces.glob("*.json"))
+        return sorted(rows, key=lambda row: (row["updated"], row["id"]), reverse=True)
+
+    def create_trace(self, payload):
+        record = {
+            "id": uuid4().hex, "created": stamp(), "updated": stamp(),
+            "revision": 1, "status": "working", **payload,
+            "snapshots": [], "signed": False,
+        }
+        with self.lock:
+            write_record(self.trace_path(record["id"]), record)
+        return record
+
+    def save_trace(self, trace_id, revision, payload):
+        with self.lock:
+            record = self.trace(trace_id)
+            self.require_revision(record, revision)
+            if record["status"] != "working":
+                raise Conflict("The soft clips were already opened; this trace is locked.")
+            record.update(payload, revision=revision + 1, updated=stamp())
+            write_record(self.trace_path(trace_id), record)
+            return record
+
+    def trace_snapshot(self, trace_id, snapshot_id):
+        record = self.trace(trace_id)
+        snapshot_id = identifier(snapshot_id)
+        if not any(item["id"] == snapshot_id for item in record["snapshots"]):
+            raise NotFound("This saved tracer inspection could not be found.")
+        return read_record(self.trace_snapshots / f"{snapshot_id}.json")
+
+    def retain_trace(self, trace_id, revision, snapshot, disposition):
+        """Freeze an immutable tracer inspection.
+
+        ``sealed`` keeps the transport clips and the original layout for
+        as-is handover; the bottom codes stay unconfirmed.  ``opened`` records
+        that the clips were released, after which the original transport state
+        can no longer be handed over and the working trace becomes read-only.
+        """
+        if disposition not in ("sealed", "opened"):
+            raise Conflict("Choose the sealed or opened handover.")
+        with self.lock:
+            record = self.trace(trace_id)
+            self.require_revision(record, revision)
+            if record["status"] != "working":
+                raise Conflict("The soft clips were already opened; this trace is locked.")
+            frozen = {
+                **snapshot, "id": uuid4().hex, "trace_id": trace_id,
+                "created": stamp(), "disposition": disposition,
+                "source_revision": revision,
+            }
+            write_record(self.trace_snapshots / f"{frozen['id']}.json", frozen)
+            record["snapshots"].insert(0, {
+                "id": frozen["id"], "created": frozen["created"],
+                "disposition": disposition,
+                "legal_poses": len(frozen.get("legal_poses", [])),
+                "signed": bool((frozen.get("certification") or {}).get("signed", False)),
+            })
+            record["revision"] += 1
+            record["updated"] = stamp()
+            if disposition == "opened":
+                record["status"] = "opened"
+                record["signed"] = bool(
+                    (frozen.get("certification") or {}).get("signed", False))
+            write_record(self.trace_path(trace_id), record)
+            return record, frozen

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tracer review · RoastDesk</title>
+  <link rel="stylesheet" href="/static/roast.css">
+  <link rel="stylesheet" href="/static/trace.css">
+  <script src="/static/trace.js" defer></script>
+</head>
+<body>
+  <header class="mast">
+    <a href="/" class="brand"><i aria-hidden="true"></i>Roast<span>Desk</span></a>
+    <nav aria-label="Workspaces">
+      <a href="/">Roast inspection</a>
+      <a href="/prepare">Photo preparation ↗</a>
+    </nav>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <h1>Tracer bean review</h1>
+        <p>Match the three pre-shipment tracer beans under one shared tray orientation and translation. Beans marked here come from the real connected-component bean tables.</p>
+      </div>
+      <div class="actions">
+        <button class="primary" id="newTrace">New tracer review</button>
+      </div>
+    </section>
+    <div class="notice" id="notice" role="status" hidden></div>
+
+    <dialog id="createDialog">
+      <form id="createForm" method="dialog">
+        <h2>New tracer review</h2>
+        <label>Review name<input name="title" maxlength="120" placeholder="Optional"></label>
+        <label>Origin photo (before shipment)<select name="origin_sample_id" required></select></label>
+        <label>Received photo (after shipment)<select name="received_sample_id" required></select>
+        <label>Tracer ids, in order<input name="tracers" value="T1,T2,T3" required></label>
+        <label>Pose fit tolerance (px)<input name="tolerance" type="number" min="0.1" max="200" step="0.1" value="2.5" required></label>
+        <div class="actions">
+          <button type="button" id="cancelCreate">Cancel</button>
+          <button class="primary" value="confirm">Create review</button>
+        </div>
+      </form>
+    </dialog>
+
+    <section class="empty" id="empty">
+      <h2>No tracer review yet</h2>
+      <p>Open a review from an origin photo and a received photo. Both must already be imported trays.</p>
+    </section>
+
+    <div class="desk trace-desk" id="desk" hidden>
+      <section class="work">
+        <div class="toolbar">
+          <div>
+            <label class="visually-hidden" for="traceList">Open review</label><select id="traceList"></select>
+            <small id="traceInfo"></small>
+          </div>
+          <div class="actions">
+            <button id="viewOrigin" class="view-toggle" aria-pressed="true">Origin photo</button>
+            <button id="viewReceived" class="view-toggle" aria-pressed="false">Received photo</button>
+            <button id="viewReturn" class="view-toggle" aria-pressed="false" hidden>Return photo</button>
+          </div>
+        </div>
+        <div class="stage"><canvas id="canvas" aria-label="Tray photograph with tracer and candidate marks"></canvas></div>
+        <div class="status-bar"><span id="viewerStatus">Pick a tracer bean on the origin photo.</span><a id="sourceLink" download>Source PNG ↓</a></div>
+        <div class="results">
+          <div class="section-head">
+            <h2 id="tableTitle">Measured beans</h2>
+            <div class="actions">
+              <button id="suggestBtn" hidden>Same-color candidates for selected tracer</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col">Position</th><th scope="col">Center</th><th scope="col">Mean RGB</th><th scope="col">Lightness</th><th scope="col">Mark</th></tr></thead>
+              <tbody id="beanRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <aside class="controls">
+        <section id="reviewSection">
+          <div class="section-head"><h2>Tracer review</h2><span class="badge" id="reviewStatus">working</span></div>
+          <p class="hint" id="lockHint" hidden>The clips were opened: this review is locked. The sealed transport state can no longer be handed over.</p>
+
+          <h3 class="sub">1 · Three tracer beans (origin photo)</h3>
+          <div id="tracerEditor"></div>
+
+          <h3 class="sub">2 · Tray center and fixed machine-base marks</h3>
+          <div class="mark-summary">
+            <small>Marked tray center</small>
+            <div id="trayCenterLine" class="mark-list">using tracer centroid</div>
+          </div>
+          <label class="pick-line"><input type="radio" name="pick" value="tray_center" id="pickTrayCenter"> Mark the tray's labeled center (origin photo)</label>
+          <div class="pair">
+            <div>
+              <small>Origin photo base marks</small>
+              <div id="originMarks" class="mark-list">not marked</div>
+            </div>
+            <div>
+              <small>Received photo base marks</small>
+              <div id="receivedMarks" class="mark-list">not marked</div>
+            </div>
+          </div>
+          <label class="pick-line"><input type="radio" name="pick" value="origin_base" id="pickOriginBase"> Mark two origin base points</label>
+          <label class="pick-line"><input type="radio" name="pick" value="received_base" id="pickReceivedBase"> Mark two received base points</label>
+          <div id="frameVerdict" class="footnote"></div>
+
+          <h3 class="sub">3 · Same-color candidates (received photo)</h3>
+          <p class="hint">One received bean can never occupy two candidates inside one legal pose. Pick a tracer above, then click beans in the received photo.</p>
+          <div id="candidateEditor"></div>
+
+          <h3 class="sub">4 · Legal tray poses</h3>
+          <div id="poseList" class="pose-list"></div>
+
+          <div class="actions editor-actions">
+            <button class="primary" id="saveTrace">Save review</button>
+            <button id="sealBtn">Save inspection · keep clips (sealed)</button>
+            <button id="openBtn">Save inspection · open clips (opened)</button>
+          </div>
+        </section>
+
+        <section id="snapshotSection">
+          <h2>Saved inspections</h2>
+          <p class="hint">Sealed = transport clips and original layout kept, bottom codes unconfirmed. Opened = clips released, pre-flip cells and return photo recorded.</p>
+          <div id="snapshotList" class="snapshot-list"></div>
+          <div id="certification"></div>
+        </section>
+      </aside>
+    </div>
+
+    <dialog id="openDialog">
+      <form id="openForm" method="dialog">
+        <h2>Open clips inspection</h2>
+        <p class="hint">Once saved, the original transport state is no longer handable. Record the same-station return photo and all three findings.</p>
+        <label>Return photo (same camera station)<select name="return_sample_id" required></select></label>
+        <div class="pair">
+          <label>Return base mark 1 x<input name="rm0x" type="number" step="0.1" required></label>
+          <label>y<input name="rm0y" type="number" step="0.1" required></label>
+        </div>
+        <div class="pair">
+          <label>Return base mark 2 x<input name="rm1x" type="number" step="0.1" required></label>
+          <label>y<input name="rm1y" type="number" step="0.1" required></label>
+        </div>
+        <button type="button" id="pickReturnBase">Pick the two base marks on the return photo</button>
+        <div id="findingFields"></div>
+        <div class="actions">
+          <button type="button" id="cancelOpen">Cancel</button>
+          <button class="primary" value="confirm">Save opened inspection</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>
